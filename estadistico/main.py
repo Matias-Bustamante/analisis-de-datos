@@ -5,6 +5,7 @@ import seaborn as sns
 import matplotlib.pyplot as plt 
 import matplotlib.dates as mdates
 import matplotlib.ticker as mticker 
+from matplotlib.lines import Line2D 
 def leer_archivo(path:str)->pd.DataFrame: 
     """
         Args: 
@@ -54,16 +55,39 @@ def temperatura_media_mensual(estacion:pd.DataFrame, meses:list[str]):
 
 def temperatura_por_estacion(estacion:pd.DataFrame): 
     orden=["Verano", "Otoño", "Invierno", "Primavera"]
+    estado_falla=["falla", "mantenimiento"]
     fig, ax=plt.subplots(figsize=(12,6))
-    sns.boxplot(data=estacion, x='estacion', y='temp_max_c',order=orden, ax=ax)
+    sns.boxplot(data=estacion, x='estacion', y='temp_max_c',order=orden, ax=ax, showfliers=False)
     q1=estacion.groupby("estacion")["temp_max_c"].quantile(0.25).reindex(orden) 
     q2=estacion.groupby("estacion")["temp_max_c"].quantile(0.50).reindex(orden)
     q3=estacion.groupby("estacion")["temp_max_c"].quantile(0.75).reindex(orden) 
+    iqr=q3-q1 
+    limite_inferior=q1-1.5*iqr 
+    limite_superior=q3+1.5*iqr 
+    rango=np.random.default_rng(42)
 
     for i, est in enumerate(orden): 
         ax.text(i+0.42,q3[est], f"Q3: {q3[est]:.1f}", va="center", ha="left", fontsize=9), 
         ax.text(i+0.42,q2[est], f"Q2: {q2[est]:.1f}", va="center", ha="left", fontsize=9),
         ax.text(i+0.42,q1[est], f"Q1: {q1[est]:.1f}", va="center", ha="left", fontsize=9)
+
+        df=estacion[estacion["estacion"]==est] 
+        out =df[(df["temp_max_c"]<limite_inferior[est]) | (df["temp_max_c"]>limite_superior[est])]
+        if out.empty: 
+            continue 
+        colores =np.where(out["estado_sensor"].isin(estado_falla), "red", "green")
+
+        x = i + rango.uniform(-0.08, 0.08, size=len(out))  # evita superposición
+        ax.scatter(x, out["temp_max_c"], c=colores, s=40,
+                   edgecolors="black", linewidths=0.5, zorder=5)
+
+    leyenda = [
+        Line2D([0], [0], marker="o", color="w", markerfacecolor="green",
+               markeredgecolor="black", markersize=8, label="Atípico - sensor OK"),
+        Line2D([0], [0], marker="o", color="w", markerfacecolor="red",
+               markeredgecolor="black", markersize=8, label="Atípico - sensor en falla/mantenimiento")
+    ]
+    ax.legend(handles=leyenda, loc="upper right", fontsize=9)
 
     ax.set_xlim(-0.5, len(orden)-0.1) 
              
@@ -128,6 +152,7 @@ def dias_con_lluvia(estacion:pd.DataFrame, meses:list[str]):
     df_estacion=(
         estacion.groupby(estacion["fecha"].dt.month)[["precipitacion_mm"]].sum()
     )
+    print(f"Datos precipitacion mm: {df_estacion}")
     mes=[meses[c-1] for c in df_estacion.index.to_list()]
     df_estacion.index=mes 
     df_estacion=df_estacion.reset_index(names="Meses")
@@ -140,7 +165,7 @@ def dias_con_lluvia(estacion:pd.DataFrame, meses:list[str]):
         
     ax.set_title("Precipitaciones (mm)")
     ax.set_xlabel("Meses")
-    ax.set_ylabel("Dias")
+    ax.set_ylabel("Precipitaciones (mm)")
     plt.tight_layout() 
     plt.show()
     
@@ -221,3 +246,4 @@ temperatura_por_estacion(estacion=estacion)
 temperatura_maxima_superior35(estacion=estacion, meses=MESES)
 heladas(estacion=estacion, meses=MESES)
 dias_con_lluvia(estacion=estacion, meses=MESES)
+
